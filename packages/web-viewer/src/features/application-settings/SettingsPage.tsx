@@ -99,7 +99,7 @@ export function SettingsPage({
 const providerFields: Record<RecognitionProviderId, readonly RecognitionFieldId[]> = {
   audiveris: ["executable"],
   rokot: ["llamaCli", "model", "visionProjector", "python"],
-  legato: ["python", "repository", "model", "baseModel"],
+  legato: ["python", "repository", "model"],
 };
 
 type RecognitionFieldDraft =

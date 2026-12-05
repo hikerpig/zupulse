@@ -18,6 +18,10 @@ export type LegatoDecoderConfig = {
   repetitionPenalty: number;
 };
 
+export const LEGATO_REPOSITORY_REVISION = "052c3b9701188d7bc1f3f3295294372796b8a418";
+export const LEGATO_MODEL_SHA256 = "46ba615d6edf6eeb52e131bdfea8bf67407df6c21e89ad2ac99eb2311e20902b";
+export const LEGATO_SEGMENTER_SHA256 = "25ffc9df07be2fa67d1a14263481232e85ca090b8629ba0b40422651e0c8b3cb";
+
 export type LegatoAdapterOptions = {
   pythonExecutable: string;
   gitExecutable?: string;
@@ -26,7 +30,7 @@ export type LegatoAdapterOptions = {
   repositoryRevision: string;
   modelPath: string;
   modelSha256: string;
-  baseModelPath: string;
+  segmenterSha256?: string;
   environment?: Readonly<Record<string, string>>;
   timeoutMs?: number;
   decoder?: LegatoDecoderConfig;
@@ -70,8 +74,6 @@ export function createLegatoAdapter(options: LegatoAdapterOptions): OmrEngineAda
             options.repositoryPath,
             "--model",
             dirname(options.modelPath),
-            "--base-model",
-            options.baseModelPath,
             "--max-length",
             String(decoder.maxLength),
             "--num-beams",
@@ -88,7 +90,8 @@ export function createLegatoAdapter(options: LegatoAdapterOptions): OmrEngineAda
 
   return {
     async inspectEnvironment(signal) {
-      const [python, revision, modelBytes, baseConfig] = await Promise.all([
+      const segmenterPath = join(dirname(options.modelPath), "segmenter.pt");
+      const [python, revision, modelBytes, segmenterBytes] = await Promise.all([
         runEngineProcess({ command: options.pythonExecutable, args: ["--version"], ...processOptions }, signal),
         runEngineProcess(
           {
@@ -101,11 +104,11 @@ export function createLegatoAdapter(options: LegatoAdapterOptions): OmrEngineAda
         readFile(options.modelPath).catch((error: unknown) => {
           throw unavailable("model-unreadable", error);
         }),
-        readFile(join(options.baseModelPath, "config.json")).catch((error: unknown) => {
-          throw unavailable("base-model-unreadable", error);
+        readFile(segmenterPath).catch((error: unknown) => {
+          throw unavailable("segmenter-unreadable", error);
         }),
       ]);
-      if (!`${python.stdout}\n${python.stderr}`.startsWith("Python 3.11.")) {
+      if (!`${python.stdout}\n${python.stderr}`.startsWith("Python 3.12.")) {
         throw unavailable("python-version-mismatch");
       }
       const actualRevision = revision.stdout.trim();
@@ -116,7 +119,13 @@ export function createLegatoAdapter(options: LegatoAdapterOptions): OmrEngineAda
       if (actualModelSha256 !== options.modelSha256) {
         throw unavailable("model-hash-mismatch");
       }
-      if (baseConfig.byteLength === 0) throw unavailable("base-model-config-empty");
+      if (segmenterBytes.byteLength === 0) throw unavailable("segmenter-unreadable");
+      if (options.segmenterSha256 !== undefined) {
+        const actualSegmenterSha256 = createHash("sha256").update(segmenterBytes).digest("hex");
+        if (actualSegmenterSha256 !== options.segmenterSha256) {
+          throw unavailable("segmenter-hash-mismatch");
+        }
+      }
       return {
         id: "legato",
         version: actualRevision,
@@ -129,15 +138,13 @@ export function createLegatoAdapter(options: LegatoAdapterOptions): OmrEngineAda
           "--input",
           "<input.pdf>",
           "--model",
-          "<legato-model>",
-          "--base-model",
-          "<llama-vision-model>",
+          "<legato-2-model>",
           "--page-output-directory",
           "<page-output-directory>",
         ],
         license: {
-          id: "MIT + Llama-3.2-Community",
-          source: "https://huggingface.co/guangyangmusic/legato",
+          id: "Llama-3.2-Community + AGPL-3.0",
+          source: "https://huggingface.co/guang-yang/legato-2",
         },
       };
     },
@@ -186,8 +193,6 @@ export function createLegatoAdapter(options: LegatoAdapterOptions): OmrEngineAda
                   options.repositoryPath,
                   "--model",
                   dirname(options.modelPath),
-                  "--base-model",
-                  options.baseModelPath,
                   "--page-output-directory",
                   pageOutputDirectory,
                   "--telemetry-output",

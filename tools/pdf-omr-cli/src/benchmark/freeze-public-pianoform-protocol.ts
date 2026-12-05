@@ -5,13 +5,13 @@ import { frozenProtocolSchema, type FrozenProtocol } from "./verify-protocol";
 
 const legatoEnvironmentSchema = z.object({
   engine: z.object({ id: z.literal("legato"), revision: z.string().min(1) }),
-  model: z.object({ sha256: z.string().length(64) }),
-  visionEncoder: z.object({ revision: z.string().min(1) }),
-  runtime: z.object({ inferenceDtype: z.object({ mps: z.string().min(1) }) }),
+  model: z.object({ sha256: z.string().length(64), segmenterSha256: z.string().length(64) }),
+  runtime: z.object({ inferenceDtype: z.object({ cuda: z.string().min(1), cpu: z.string().min(1) }) }),
   preprocess: z.object({
     maxPdfPages: z.number().int().positive(),
-    normalizedWidth: z.number().int().positive(),
-    minimumHeight: z.number().int().positive(),
+    pdfDpi: z.number().int().positive(),
+    yoloConf: z.number().positive(),
+    yoloImgsz: z.number().int().positive(),
   }),
   decoder: z.object({
     maxLength: z.number().int().positive(),
@@ -68,8 +68,9 @@ export function createPublicPianoformProtocol(input: PublicPianoformProtocolInpu
         version: legato.engine.revision,
         modelSha256: legato.model.sha256,
         parameters: {
-          visionEncoderRevision: legato.visionEncoder.revision,
-          inferenceDtypeMps: legato.runtime.inferenceDtype.mps,
+          segmenterSha256: legato.model.segmenterSha256,
+          inferenceDtypeCuda: legato.runtime.inferenceDtype.cuda,
+          inferenceDtypeCpu: legato.runtime.inferenceDtype.cpu,
           ...legato.preprocess,
           ...legato.decoder,
         },

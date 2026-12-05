@@ -3,7 +3,7 @@ feature: desktop-pdf-omr-workbench
 title: Desktop PDF 识谱实验工作台
 status: current
 delivery: partial
-last_verified: 2026-09-16
+last_verified: 2026-12-05
 hosts:
   - desktop
 implementation_paths:

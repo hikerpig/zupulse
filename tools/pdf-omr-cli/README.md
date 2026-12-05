@@ -62,59 +62,40 @@ Audiveris 遇到无谱线页面会中断整个 book，因此 adapter 在调用�
 `AUDIVERIS_BLANK_PAGES_SKIPPED` warning 记录到 draft diagnostics。无法解析的输入保持原样，
 由 engine 自身报错。
 
-LEGATO 需要分别取得 `guangyangmusic/legato` 与
-`meta-llama/Llama-3.2-11B-Vision` 的 gated access。安装时锁定模型和 Demo revision：
+LEGATO 使用 LEGATO 2（`guang-yang/legato-2`，内置 `model.safetensors` 与 YOLO 切行权重 `segmenter.pt`，
+不再需要单独下载 Llama-3.2-11B-Vision 底座）。需先在 Hugging Face 接受 `guang-yang/legato-2` 的 gated
+access，安装时锁定模型和代码 revision：
 
 ```bash
-hf download guangyangmusic/legato \
-  --revision 2d07c5d0e73186f2c0b12e35ea187bbc30dec18c \
-  --local-dir /absolute/path/to/legato-model
+hf download guang-yang/legato-2 \
+  --revision b45b36b9ed254c62b771da5d0bfd463f8fa87113 \
+  --local-dir /absolute/path/to/legato-2-model
 
-hf download meta-llama/Llama-3.2-11B-Vision \
-  --revision 3f2e93603aaa5dd142f27d34b06dfa2b6e97b8be \
-  --exclude "original/*" \
-  --local-dir /absolute/path/to/llama-3.2-11b-vision
-
-git clone https://huggingface.co/spaces/guangyangmusic/legato-demo /absolute/path/to/legato-demo
-git -C /absolute/path/to/legato-demo checkout 8c1de27e414f487fe59086547aaae23b868ed6ca
+git clone https://github.com/guang-yng/legato /absolute/path/to/legato
+git -C /absolute/path/to/legato checkout 052c3b9701188d7bc1f3f3295294372796b8a418
 ```
 
-若 Hugging Face 的 Meta gated repository 尚未批准，可在已经接受 Llama 3.2 Community License 的前提下，
-使用 ModelScope 上相同 Transformers 目录结构的 base model 镜像。必须锁定 revision，不能替换为
-`-Instruct`、GGUF、MLX 或量化版本：
+使用独立 Python 3.12 环境安装锁定依赖，并显式配置所有路径：
 
 ```bash
-uvx --from modelscope modelscope download \
-  LLM-Research/Llama-3.2-11B-Vision \
-  --revision f602922f64cbe153c580e358fdabc2bbd023b3ca \
-  --exclude "original/*" \
-  --local-dir /absolute/path/to/llama-3.2-11b-vision
-```
-
-ModelScope revision 的 5 个 `model-*.safetensors` 分片必须逐文件核对 SHA-256；锁定值记录在
-`engines/legato-environment.json`。该镜像只解决下载来源，不改变模型许可义务。
-
-使用独立 Python 3.11 环境安装锁定依赖，并显式配置所有路径：
-
-```bash
-uv venv --python python3.11 /absolute/path/to/legato-venv
+uv venv --python 3.12 /absolute/path/to/legato-venv
 uv pip install --python /absolute/path/to/legato-venv/bin/python \
-  transformers==4.54.0 torch==2.8.0 pillow==11.1.0 pymupdf==1.26.3 sentencepiece
+  torch==2.6.0 transformers==4.54.0 accelerate==1.8.0 pillow==11.1.0 \
+  numpy==1.26.4 ultralytics==8.4.14 pymupdf pyparsing tqdm safetensors
 
 PDF_OMR_LEGATO_PYTHON=/absolute/path/to/legato-venv/bin/python \
-PDF_OMR_LEGATO_REPOSITORY=/absolute/path/to/legato-demo \
-PDF_OMR_LEGATO_MODEL=/absolute/path/to/legato-model \
-PDF_OMR_LEGATO_BASE_MODEL=/absolute/path/to/llama-3.2-11b-vision \
+PDF_OMR_LEGATO_REPOSITORY=/absolute/path/to/legato \
+PDF_OMR_LEGATO_MODEL=/absolute/path/to/legato-2-model \
   pnpm pdf-omr -- recognize input.pdf --engine legato --output result
 ```
 
-LEGATO 本地 engine 接受一至 32 页 PDF。runner 流式渲染并逐页使用官方 Demo 的 padding 语义执行推理，
-避免同时保留整份 PDF 的页面图像；再用锁定的 `abc2xml.py` 转换。CLI 校验每页每个声明 part 均含音符，然后合并 MusicXML，并保留
+LEGATO 本地 engine 接受一至 32 页 PDF。runner 逐页以 200 DPI 流式渲染，先用 `segmenter.pt` 做 YOLO
+system 切行，再按页内跨行上下文转写 ABC（并在转换前规范化 `%%score` 到 ABC header），再用锁定的
+`utils/abc2xml.py` 转换为 MusicXML。CLI 校验每页每个声明 part 均含音符，然后合并 MusicXML，并保留
 `engine/pages/page-NNN.{abc,musicxml}` 作为证据。模型条款、revision、hash、预处理和 decoder 参数见
-`engines/legato-environment.json`。模型、Llama vision encoder 与外部 repository 不提交到仓库。
-默认 inference timeout 为 60 分钟。CUDA 与 MPS 使用 float16 推理，CPU 按 checkpoint config dtype
-加载；这与官方 Demo 的 GPU half-precision 路径一致，同时避免 MPS 上的 float32 attention OOM 和
-mixed bfloat16/float32 Metal crash。
+`engines/legato-environment.json`。模型与外部 repository 不提交到仓库。
+默认 inference timeout 为 60 分钟。CUDA 使用 float16 推理，Apple Silicon 及其他环境使用 CPU 推理
+（与官方 LEGATO 2 说明一致，避免 PyTorch 2.6 MPS GQA 崩溃与 eager 模式性能退化）。
 
 ### 可选音高旁路
 

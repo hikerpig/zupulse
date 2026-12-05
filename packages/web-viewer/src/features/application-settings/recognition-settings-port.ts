@@ -1,13 +1,6 @@
 import type { RecognitionProviderId, RecognitionProviderSummary } from "@zupulse/web-core";
 
-export type RecognitionFieldId =
-  | "executable"
-  | "llamaCli"
-  | "model"
-  | "visionProjector"
-  | "python"
-  | "repository"
-  | "baseModel";
+export type RecognitionFieldId = "executable" | "llamaCli" | "model" | "visionProjector" | "python" | "repository";
 
 export type RecognitionFieldReference = { source: "saved" } | { source: "selection"; selectionToken: string };
 

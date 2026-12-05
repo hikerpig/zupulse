@@ -14,7 +14,6 @@ describe("RecognitionProviderSettings", () => {
             python: "/saved/python",
             repository: "/saved/repository",
             model: "/saved/model.safetensors",
-            baseModel: "/saved/base",
           },
         }),
       } as RecognitionProviderConfigurationStore,

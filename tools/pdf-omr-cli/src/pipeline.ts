@@ -17,6 +17,7 @@ export {
   createProductionEngineRegistry,
   resolveBundledLegatoRunnerPath,
 } from "./engine-registry";
+export { LEGATO_MODEL_SHA256, LEGATO_REPOSITORY_REVISION, LEGATO_SEGMENTER_SHA256 } from "./engines/legato";
 export { readSourcePitchEvidence } from "./source-pitch-evidence";
 export type { EngineRegistry } from "./engine-registry";
 export type { OmrEngineAdapter } from "./engines/types";

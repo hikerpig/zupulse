@@ -1,4 +1,4 @@
-"""Pinned local runner for the LEGATO PDF OMR adapter."""
+"""Pinned local runner for the LEGATO 2 PDF OMR adapter."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from pathlib import Path
 UNIT_LENGTH_PATTERN = re.compile(r"^[1-9]\d*/[1-9]\d*$")
 METER_PATTERN = re.compile(r"^(?:C\|?|[1-9]\d*/[1-9]\d*)$")
 KEY_PATTERN = re.compile(r"^[A-G](?:#|b)?(?:maj|min|m|mix|dor|phr|lyd|loc)?$")
+DEFAULT_PDF_DPI = 200
 
 
 def build_page_context_prefix(abc: str) -> str | None:
@@ -37,6 +39,28 @@ def build_page_context_prefix(abc: str) -> str | None:
     return f'X:1\nL:{fields["L"]}\nM:{fields["M"]}\nK:{fields["K"]}\n'
 
 
+def normalize_score_directive(abc: str) -> str:
+    """Move a trailing %%score directive into the ABC header so abc2xml keeps grand-staff parts grouped."""
+    lines = abc.splitlines()
+    score_index = next(
+        (index for index, line in enumerate(lines) if line.startswith("%%score ")),
+        None,
+    )
+    key_index = next(
+        (index for index, line in enumerate(lines) if line.startswith("K:")),
+        None,
+    )
+    if score_index is None or key_index is None or score_index < key_index:
+        return abc
+    score_line = lines.pop(score_index)
+    insert_at = next(
+        (index + 1 for index, line in enumerate(lines) if line.startswith("X:")),
+        0,
+    )
+    lines.insert(insert_at, score_line)
+    return "\n".join(lines) + ("\n" if abc.endswith("\n") else "")
+
+
 def inspect_pdf(input_path: Path) -> None:
     import fitz
 
@@ -44,7 +68,7 @@ def inspect_pdf(input_path: Path) -> None:
         print(json.dumps({"pageCount": len(document)}))
 
 
-def render_pdf_pages(input_path: Path):
+def render_pdf_pages(input_path: Path, dpi: int = DEFAULT_PDF_DPI):
     import fitz
     from PIL import Image
 
@@ -52,7 +76,7 @@ def render_pdf_pages(input_path: Path):
         if not document:
             raise ValueError("PDF has no pages")
         for page in document:
-            pixmap = page.get_pixmap(alpha=False)
+            pixmap = page.get_pixmap(dpi=dpi, alpha=False)
             image = Image.frombytes(
                 "RGB", [pixmap.width, pixmap.height], pixmap.samples
             )
@@ -62,36 +86,22 @@ def render_pdf_pages(input_path: Path):
 
 def load_runtime(args: argparse.Namespace):
     import torch
-    from transformers import AutoConfig, AutoProcessor, GenerationConfig
+    from transformers import GenerationConfig
 
     sys.path.insert(0, str(args.repository))
-    from image_utils import pad_to_portrait_letter
-    from legato.models import LegatoModel, LegatoSegmentProcessor
+    from legato.pipeline import Legato2
+    from utils.merge_abc import merge_abc
 
-    config = AutoConfig.from_pretrained(args.model, local_files_only=True)
-    config.encoder_pretrained_model_name_or_path = str(args.base_model)
-    processor = AutoProcessor.from_pretrained(args.model, local_files_only=True)
-    segment_processor = (
-        LegatoSegmentProcessor.from_pretrained(args.model, local_files_only=True)
-        if args.page_context_mode == "previous-page-abc"
-        else None
+    # Official Legato 2 runs on CPU on Apple Silicon: PyTorch 2.6 MPS crashes in GQA and eager MPS is ~8x slower.
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    omr = Legato2.from_pretrained(
+        str(args.model),
+        device=device,
+        fp16=(device == "cuda"),
+        beam_size=args.num_beams,
+        repetition_penalty=args.repetition_penalty,
+        max_length=args.max_length,
     )
-    model = LegatoModel.from_pretrained(
-        args.model,
-        config=config,
-        local_files_only=True,
-        torch_dtype="auto",
-    )
-    if torch.cuda.is_available():
-        device = "cuda"
-    elif torch.backends.mps.is_available():
-        device = "mps"
-    else:
-        device = "cpu"
-    model = model.to(device)
-    if device in {"cuda", "mps"}:
-        model = model.half()
-
     generation = GenerationConfig(
         max_length=args.max_length,
         num_beams=args.num_beams,
@@ -99,83 +109,115 @@ def load_runtime(args: argparse.Namespace):
     )
     return {
         "torch": torch,
-        "processor": processor,
-        "segment_processor": segment_processor,
-        "model": model,
+        "omr": omr,
+        "merge_abc": merge_abc,
         "device": device,
         "generation": generation,
-        "pad": pad_to_portrait_letter,
-        "dtype": str(next(model.parameters()).dtype).removeprefix("torch."),
+        "dtype": str(next(omr.model.parameters()).dtype).removeprefix("torch."),
     }
 
 
 def recognize(args: argparse.Namespace, runtime=None) -> None:
+    from PIL import Image
+
     runtime = runtime or load_runtime(args)
     torch = runtime["torch"]
-    processor = runtime["processor"]
-    segment_processor = runtime["segment_processor"]
-    model = runtime["model"]
+    omr = runtime["omr"]
+    merge_abc = runtime["merge_abc"]
     device = runtime["device"]
     generation = runtime["generation"]
-    pad_to_portrait_letter = runtime["pad"]
-    telemetry_pages = []
     dtype = runtime["dtype"]
+
     eos_token_ids = generation.eos_token_id
     if eos_token_ids is None:
-        eos_token_ids = model.generation_config.eos_token_id
+        eos_token_ids = omr.model.generation_config.eos_token_id
     if isinstance(eos_token_ids, int):
         eos_token_ids = [eos_token_ids]
     eos_token_ids = set(eos_token_ids or [])
+
     args.page_output_directory.mkdir(parents=True, exist_ok=True)
     page_context = None
     import fitz
 
     with fitz.open(args.input) as document:
         total_pages = len(document)
+
+    telemetry_pages = []
     for page_number, page in enumerate(render_pdf_pages(args.input), start=1):
-        image = pad_to_portrait_letter(page)
-        active_processor = segment_processor if page_context is not None else processor
-        inputs = (
-            active_processor(
-                images=[image],
-                prefixes=[page_context],
-                truncation=True,
-                return_tensors="pt",
-            ).to(device)
-            if page_context is not None
-            else processor(images=[image], truncation=True, return_tensors="pt").to(
-                device
-            )
-        )
-        with torch.no_grad():
-            output = model.generate(
-                **inputs,
-                generation_config=generation,
-                use_model_defaults=False,
-            )
-        decoded = active_processor.batch_decode(
-            output, skip_special_tokens=True
-        )[0].replace(
-            "<|text|>", "text"
-        )
-        if page_context is not None:
-            if not decoded.startswith(page_context):
-                raise RuntimeError("LEGATO page context prefix was not preserved")
-            continuation = decoded[len(page_context) :].lstrip("\r\n")
-            abc = page_context + continuation
-        else:
-            abc = decoded
-        output_token_count = int(output.shape[-1])
-        if output_token_count >= args.max_length:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            page_png = Path(temp_dir) / f"page-{page_number:03d}.png"
+            seg_dir = Path(temp_dir) / "segments"
+            page.save(page_png, format="PNG", compress_level=1)
+            page.close()
+            segment_paths = omr.segment(str(page_png), str(seg_dir))
+            if not segment_paths:
+                raise RuntimeError("LEGATO 2 segmenter detected no systems on page")
+
+            predicted_systems: list[str] = []
+            page_token_count = 0
+            hit_max_length = False
+            last_ended_eos = False
+
+            for system_index, segment_path in enumerate(segment_paths):
+                if system_index == 0 and page_context is not None:
+                    prefix = page_context
+                else:
+                    prefix = "".join(predicted_systems)
+
+                with Image.open(segment_path) as segment_image:
+                    inputs = omr.processor(
+                        images=[segment_image],
+                        prefixes=[prefix],
+                        return_tensors="pt",
+                        padding=True,
+                        truncation=True,
+                    )
+                inputs.pop("token_type_ids", None)
+                inputs = {key: value.to(device) for key, value in inputs.items()}
+
+                with torch.no_grad():
+                    output = omr.model.generate(
+                        **inputs,
+                        generation_config=generation,
+                        use_model_defaults=False,
+                    )
+
+                prompt_length = int(inputs["input_ids"].shape[-1])
+                output_length = int(output.shape[-1])
+                generated_tokens = output[0][prompt_length:]
+                generated_count = max(1, int(generated_tokens.shape[-1]))
+                page_token_count += generated_count
+                if output_length >= args.max_length:
+                    hit_max_length = True
+                last_ended_eos = (
+                    output_length > 0 and int(output[0, -1].item()) in eos_token_ids
+                )
+
+                decoded_system = omr.processor.tokenizer.decode(
+                    generated_tokens, skip_special_tokens=True
+                )
+                if system_index == 0 and page_context is not None:
+                    decoded_system = page_context + decoded_system.lstrip("\r\n")
+                predicted_systems.append(decoded_system)
+                del inputs, output
+
+        try:
+            merged_abc = merge_abc(predicted_systems)
+        except Exception:
+            merged_abc = "".join(predicted_systems)
+        abc = normalize_score_directive(merged_abc)
+
+        if hit_max_length:
             termination = "max-length"
-        elif int(output[0, -1].item()) in eos_token_ids:
+        elif last_ended_eos:
             termination = "eos"
         else:
             termination = "other"
+
         telemetry_pages.append(
             {
                 "pageNumber": page_number,
-                "outputTokenCount": output_token_count,
+                "outputTokenCount": max(1, page_token_count),
                 "maxLength": args.max_length,
                 "termination": termination,
                 "device": device,
@@ -191,11 +233,11 @@ def recognize(args: argparse.Namespace, runtime=None) -> None:
                 ),
             }
         )
-        prefix = f"page-{page_number:03d}"
-        (args.page_output_directory / f"{prefix}.abc").write_text(
+        prefix_name = f"page-{page_number:03d}"
+        (args.page_output_directory / f"{prefix_name}.abc").write_text(
             abc, encoding="utf-8"
         )
-        converter = args.repository / "abc2xml.py"
+        converter = args.repository / "utils" / "abc2xml.py"
         conversion = subprocess.run(
             [sys.executable, str(converter), "-"],
             input=abc.encode("utf-8"),
@@ -206,12 +248,9 @@ def recognize(args: argparse.Namespace, runtime=None) -> None:
         )
         if conversion.returncode != 0 or not conversion.stdout:
             raise RuntimeError("ABC to MusicXML conversion failed")
-        (args.page_output_directory / f"{prefix}.musicxml").write_bytes(
+        (args.page_output_directory / f"{prefix_name}.musicxml").write_bytes(
             conversion.stdout
         )
-        del inputs, output
-        if device == "mps":
-            torch.mps.empty_cache()
         page_context = (
             build_page_context_prefix(abc)
             if args.page_context_mode == "previous-page-abc"
@@ -287,7 +326,6 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--input", type=Path, required=True)
     run.add_argument("--repository", type=Path, required=True)
     run.add_argument("--model", type=Path, required=True)
-    run.add_argument("--base-model", type=Path, required=True)
     run.add_argument("--page-output-directory", type=Path, required=True)
     run.add_argument("--telemetry-output", type=Path, required=True)
     run.add_argument("--max-length", type=int, required=True)
@@ -301,7 +339,6 @@ def parser() -> argparse.ArgumentParser:
     worker = commands.add_parser("worker")
     worker.add_argument("--repository", type=Path, required=True)
     worker.add_argument("--model", type=Path, required=True)
-    worker.add_argument("--base-model", type=Path, required=True)
     worker.add_argument("--max-length", type=int, required=True)
     worker.add_argument("--num-beams", type=int, required=True)
     worker.add_argument("--repetition-penalty", type=float, required=True)

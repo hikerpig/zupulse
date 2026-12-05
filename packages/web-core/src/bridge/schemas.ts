@@ -72,7 +72,7 @@ const recognitionResourceSelectionRequestSchema = z.discriminatedUnion("provider
   z
     .object({
       providerId: z.literal("legato"),
-      fieldId: z.enum(["python", "repository", "model", "baseModel"]),
+      fieldId: z.enum(["python", "repository", "model"]),
       path: manualResourcePathSchema.optional(),
     })
     .strict(),
@@ -105,7 +105,6 @@ const recognitionSaveRequestSchema = z.discriminatedUnion("providerId", [
           python: recognitionCandidateFieldSchema,
           repository: recognitionCandidateFieldSchema,
           model: recognitionCandidateFieldSchema,
-          baseModel: recognitionCandidateFieldSchema,
         })
         .strict(),
     })
@@ -140,8 +139,8 @@ const pdfOmrEngineAvailabilityReasonSchema = z.enum([
   "repository-revision-mismatch",
   "python-version-mismatch",
   "model-unreadable",
-  "base-model-unreadable",
-  "base-model-config-empty",
+  "segmenter-unreadable",
+  "segmenter-hash-mismatch",
   "mmproj-unreadable",
   "model-hash-mismatch",
   "mmproj-hash-mismatch",

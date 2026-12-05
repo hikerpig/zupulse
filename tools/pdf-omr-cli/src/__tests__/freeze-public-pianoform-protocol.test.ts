@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { canonicalJson, sha256Bytes } from "../canonical-json";
 import { createPublicPianoformProtocol } from "../benchmark/freeze-public-pianoform-protocol";
@@ -34,6 +36,34 @@ describe("public pianoform protocol freezer", () => {
         }).status,
       ).toBe("frozen");
     }
+  });
+
+  it("accepts the checked-in LEGATO 2 and Rokot environment manifests", () => {
+    const manifestBytes = new TextEncoder().encode(canonicalJson(standardHoldoutManifest()));
+    const legatoEnvironmentJson: unknown = JSON.parse(
+      readFileSync(fileURLToPath(new URL("../../engines/legato-environment.json", import.meta.url)), "utf8"),
+    );
+    const rokotEnvironmentJson: unknown = JSON.parse(
+      readFileSync(fileURLToPath(new URL("../../engines/rokot-environment.json", import.meta.url)), "utf8"),
+    );
+
+    const protocol = createPublicPianoformProtocol({
+      manifestBytes,
+      benchmarkCommit: "8c00cb6",
+      frozenAt: "2026-12-05T06:00:00.000Z",
+      audiverisVersion: "5.11.0",
+      builderSourceBytes: new TextEncoder().encode("builder source"),
+      legatoEnvironment: legatoEnvironmentJson,
+      rokotEnvironment: rokotEnvironmentJson,
+    });
+
+    expect(protocol.engines.find((engine) => engine.id === "legato")?.parameters).toMatchObject({
+      pdfDpi: 200,
+      yoloConf: 0.7,
+      yoloImgsz: 640,
+      inferenceDtypeCuda: "float16",
+      inferenceDtypeCpu: "config",
+    });
   });
 
   it("rejects a manifest that is not the standard holdout profile", () => {
@@ -89,11 +119,10 @@ function items(suite: "contract" | "oracle-system" | "full-page", count: number)
 function legatoEnvironment() {
   return {
     engine: { id: "legato", revision: "legato-revision" },
-    model: { sha256: "d".repeat(64) },
-    visionEncoder: { revision: "vision-revision" },
-    runtime: { inferenceDtype: { mps: "float16" } },
-    preprocess: { maxPdfPages: 32, normalizedWidth: 1050, minimumHeight: 1485 },
-    decoder: { maxLength: 2048, numBeams: 10, repetitionPenalty: 1.1 },
+    model: { sha256: "d".repeat(64), segmenterSha256: "c".repeat(64) },
+    runtime: { inferenceDtype: { cuda: "float16", cpu: "config" } },
+    preprocess: { maxPdfPages: 32, pdfDpi: 200, yoloConf: 0.7, yoloImgsz: 640 },
+    decoder: { maxLength: 2048, numBeams: 1, repetitionPenalty: 1.1 },
   };
 }
 

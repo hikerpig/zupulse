@@ -22,7 +22,6 @@ const configurationSchema = z.discriminatedUnion("providerId", [
       python: pathSchema,
       repository: pathSchema,
       model: pathSchema,
-      baseModel: pathSchema,
     })
     .strict(),
 ]);

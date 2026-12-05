@@ -1246,17 +1246,17 @@ function engineAvailabilityText(
     case "missing-legato-configuration":
       return t("pdfOmr.engineAvailability.legatoNotConfigured");
     case "model-unreadable":
-    case "base-model-unreadable":
+    case "segmenter-unreadable":
     case "mmproj-unreadable":
       return t("pdfOmr.engineAvailability.modelUnreadable");
     case "model-hash-mismatch":
+    case "segmenter-hash-mismatch":
     case "mmproj-hash-mismatch":
       return t("pdfOmr.engineAvailability.modelMismatch");
     case "repository-revision-mismatch":
     case "python-version-mismatch":
     case "llama-build-mismatch":
     case "abc-converter-unavailable":
-    case "base-model-config-empty":
       return t("pdfOmr.engineAvailability.runtimeMismatch");
     default:
       return t("pdfOmr.engineAvailability.inspectFailed");
@@ -1272,15 +1272,15 @@ function engineAvailabilityTier(
     case "missing-legato-configuration":
       return "unconfigured";
     case "model-unreadable":
-    case "base-model-unreadable":
+    case "segmenter-unreadable":
     case "mmproj-unreadable":
     case "model-hash-mismatch":
+    case "segmenter-hash-mismatch":
     case "mmproj-hash-mismatch":
     case "repository-revision-mismatch":
     case "python-version-mismatch":
     case "llama-build-mismatch":
     case "abc-converter-unavailable":
-    case "base-model-config-empty":
       return "mismatch";
     default:
       return "error";

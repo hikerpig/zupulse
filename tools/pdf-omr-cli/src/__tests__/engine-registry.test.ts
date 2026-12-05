@@ -12,7 +12,6 @@ describe("engine registry", () => {
       repositoryRevision: "revision",
       modelPath: "/model.safetensors",
       modelSha256: "a".repeat(64),
-      baseModelPath: "/base",
     };
     vi.stubEnv("PDF_OMR_LEGATO_SOURCE_PITCH_CORRECTION", undefined);
     const enabled = createProductionEngineRegistry({ legato, environmentFallback: false });
@@ -32,7 +31,6 @@ describe("engine registry", () => {
       repositoryRevision: "revision",
       modelPath: "/model.safetensors",
       modelSha256: "a".repeat(64),
-      baseModelPath: "/base",
     };
     const enabled = createEngineRegistry({ legato, environmentFallback: false, legatoSourcePitchCorrection: true }).get(
       "legato",
@@ -115,12 +113,10 @@ describe("engine registry", () => {
       python: process.env.PDF_OMR_LEGATO_PYTHON,
       repository: process.env.PDF_OMR_LEGATO_REPOSITORY,
       model: process.env.PDF_OMR_LEGATO_MODEL,
-      baseModel: process.env.PDF_OMR_LEGATO_BASE_MODEL,
     };
     delete process.env.PDF_OMR_LEGATO_PYTHON;
     delete process.env.PDF_OMR_LEGATO_REPOSITORY;
     delete process.env.PDF_OMR_LEGATO_MODEL;
-    delete process.env.PDF_OMR_LEGATO_BASE_MODEL;
     try {
       expect(() => createEngineRegistry().get("legato")).toThrow(
         expect.objectContaining({
@@ -132,7 +128,6 @@ describe("engine registry", () => {
       restore("PDF_OMR_LEGATO_PYTHON", previous.python);
       restore("PDF_OMR_LEGATO_REPOSITORY", previous.repository);
       restore("PDF_OMR_LEGATO_MODEL", previous.model);
-      restore("PDF_OMR_LEGATO_BASE_MODEL", previous.baseModel);
     }
   });
 });

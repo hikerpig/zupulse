@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import {
   createProductionEngineRegistry,
+  LEGATO_MODEL_SHA256,
+  LEGATO_REPOSITORY_REVISION,
+  LEGATO_SEGMENTER_SHA256,
   resolveBundledLegatoRunnerPath,
   type EngineRegistry,
 } from "@zupulse/pdf-omr-cli/pipeline";
@@ -36,7 +39,7 @@ const inputKinds = {
 const fieldKinds: Record<RecognitionProviderId, Record<string, Selection["kind"]>> = {
   audiveris: { executable: "executable" },
   rokot: { llamaCli: "executable", model: "file", visionProjector: "file", python: "executable" },
-  legato: { python: "executable", repository: "directory", model: "file", baseModel: "directory" },
+  legato: { python: "executable", repository: "directory", model: "file" },
 };
 
 export class RecognitionProviderSettings {
@@ -170,10 +173,10 @@ export class RecognitionProviderSettings {
             legato: {
               pythonExecutable: legato.python,
               repositoryPath: legato.repository,
-              repositoryRevision: "8c1de27e414f487fe59086547aaae23b868ed6ca",
+              repositoryRevision: LEGATO_REPOSITORY_REVISION,
               modelPath: legato.model,
-              modelSha256: "cdeafc9ab30eba74e1c87f0722f869aa9c00d4c4d5986561d4abfeccd6f9cfcc",
-              baseModelPath: legato.baseModel,
+              modelSha256: LEGATO_MODEL_SHA256,
+              segmenterSha256: LEGATO_SEGMENTER_SHA256,
               runnerPath: resolveBundledLegatoRunnerPath(),
             },
           }

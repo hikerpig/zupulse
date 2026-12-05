@@ -1,7 +1,13 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAudiverisAdapter } from "./engines/audiveris";
-import { createLegatoAdapter, type LegatoAdapterOptions } from "./engines/legato";
+import {
+  createLegatoAdapter,
+  LEGATO_MODEL_SHA256,
+  LEGATO_REPOSITORY_REVISION,
+  LEGATO_SEGMENTER_SHA256,
+  type LegatoAdapterOptions,
+} from "./engines/legato";
 import { createRokotAdapter, type RokotAdapterOptions } from "./engines/rokot";
 import type { OmrEngineAdapter } from "./engines/types";
 import { PdfOmrError } from "./errors";
@@ -104,22 +110,16 @@ export function legatoOptionsFromEnvironment(): LegatoAdapterOptions | undefined
   const pythonExecutable = process.env.PDF_OMR_LEGATO_PYTHON;
   const repositoryPath = process.env.PDF_OMR_LEGATO_REPOSITORY;
   const modelDirectory = process.env.PDF_OMR_LEGATO_MODEL;
-  const baseModelPath = process.env.PDF_OMR_LEGATO_BASE_MODEL;
-  if (
-    pythonExecutable === undefined ||
-    repositoryPath === undefined ||
-    modelDirectory === undefined ||
-    baseModelPath === undefined
-  ) {
+  if (pythonExecutable === undefined || repositoryPath === undefined || modelDirectory === undefined) {
     return undefined;
   }
   return {
     pythonExecutable,
     repositoryPath,
-    repositoryRevision: "8c1de27e414f487fe59086547aaae23b868ed6ca",
+    repositoryRevision: LEGATO_REPOSITORY_REVISION,
     modelPath: join(modelDirectory, "model.safetensors"),
-    modelSha256: "cdeafc9ab30eba74e1c87f0722f869aa9c00d4c4d5986561d4abfeccd6f9cfcc",
-    baseModelPath,
+    modelSha256: LEGATO_MODEL_SHA256,
+    segmenterSha256: LEGATO_SEGMENTER_SHA256,
     runnerPath: process.env.PDF_OMR_LEGATO_RUNNER ?? resolveBundledLegatoRunnerPath(),
   };
 }

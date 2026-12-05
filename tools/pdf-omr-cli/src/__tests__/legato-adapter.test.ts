@@ -8,14 +8,15 @@ import { createLegatoAdapter } from "../engines/legato";
 
 const fixture = fileURLToPath(new URL("fixtures/fake-legato.mjs", import.meta.url));
 const runner = fileURLToPath(new URL("../../engines/legato-runner.py", import.meta.url));
-const revision = "8c1de27e414f487fe59086547aaae23b868ed6ca";
+const revision = "052c3b9701188d7bc1f3f3295294372796b8a418";
 
 describe("LEGATO adapter", () => {
-  it("loads configured checkpoint dtypes and uses float16 on GPU", async () => {
+  it("loads LEGATO 2 locally and uses CUDA fp16 or CPU on Apple Silicon", async () => {
     const source = await readFile(runner, "utf8");
 
-    expect(source).toContain('torch_dtype="auto"');
-    expect(source).toContain('if device in {"cuda", "mps"}:');
+    expect(source).toContain("Legato2.from_pretrained");
+    expect(source).toContain('device = "cuda" if torch.cuda.is_available() else "cpu"');
+    expect(source).toContain("normalize_score_directive");
   });
 
   it("streams rendered PDF pages instead of retaining the whole document", async () => {
@@ -69,8 +70,8 @@ describe("LEGATO adapter", () => {
           outputTokenCount: 64,
           maxLength: 2048,
           termination: "eos",
-          device: "mps",
-          dtype: "float16",
+          device: "cpu",
+          dtype: "bfloat16",
         },
       ],
     });
@@ -136,9 +137,9 @@ describe("LEGATO adapter", () => {
       }),
     ]);
     const source = await readFile(runner, "utf8");
-    expect(source).toContain("prefixes=[page_context]");
-    expect(source).toContain("if not decoded.startswith(page_context)");
-    expect(source).toContain("abc = page_context + continuation");
+    expect(source).toContain("prefixes=[prefix]");
+    expect(source).toContain("if system_index == 0 and page_context is not None:");
+    expect(source).toContain('decoded_system = page_context + decoded_system.lstrip("\\r\\n")');
     expect(source).toContain("build_page_context_prefix(abc)");
   });
 
@@ -337,6 +338,19 @@ describe("LEGATO adapter", () => {
     });
   });
 
+  it("rejects segmenter bytes that do not match the locked hash", async () => {
+    const context = await createContext();
+    const adapter = createLegatoAdapter({
+      ...adapterOptions(context),
+      segmenterSha256: "0".repeat(64),
+    });
+
+    await expect(adapter.inspectEnvironment()).rejects.toMatchObject({
+      code: "ENGINE_UNAVAILABLE",
+      context: { reason: "segmenter-hash-mismatch" },
+    });
+  });
+
   it("rejects empty ABC output with a stable reason", async () => {
     const context = await createContext();
     const adapter = createLegatoAdapter({
@@ -396,8 +410,10 @@ async function createContext() {
   const directory = await mkdtemp(join(tmpdir(), "legato-adapter-"));
   const modelPath = join(directory, "model.safetensors");
   const model = new TextEncoder().encode("locked-legato-model");
+  const segmenter = new TextEncoder().encode("locked-legato-segmenter");
   await Promise.all([
     writeFile(modelPath, model),
+    writeFile(join(directory, "segmenter.pt"), segmenter),
     writeFile(join(directory, "score.pdf"), "%PDF-fake"),
     writeFile(join(directory, "config.json"), "{}"),
   ]);
@@ -405,6 +421,7 @@ async function createContext() {
     directory,
     modelPath,
     modelSha256: createHash("sha256").update(model).digest("hex"),
+    segmenterSha256: createHash("sha256").update(segmenter).digest("hex"),
   };
 }
 
@@ -417,7 +434,7 @@ function adapterOptions(context: Awaited<ReturnType<typeof createContext>>) {
     repositoryRevision: revision,
     modelPath: context.modelPath,
     modelSha256: context.modelSha256,
-    baseModelPath: context.directory,
+    segmenterSha256: context.segmenterSha256,
   };
 }
 

@@ -260,7 +260,7 @@ function recognitionResourceKind(
   providerId: "audiveris" | "rokot" | "legato",
   fieldId: string,
 ): "executable" | "file" | "directory" {
-  if (fieldId === "repository" || fieldId === "baseModel") return "directory";
+  if (fieldId === "repository") return "directory";
   if (["model", "visionProjector"].includes(fieldId)) return "file";
   if (providerId === "audiveris" || fieldId === "python" || fieldId === "llamaCli") return "executable";
   throw new BridgeDispatchError("INVALID_RECOGNITION_RESOURCE_FIELD", "Unknown provider resource field", false);

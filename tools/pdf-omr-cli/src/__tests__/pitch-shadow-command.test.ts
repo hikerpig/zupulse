@@ -110,7 +110,6 @@ describe("recognize pitch shadow opt-in", () => {
         repositoryRevision: "revision",
         modelPath: "/model.safetensors",
         modelSha256: "a".repeat(64),
-        baseModelPath: "/base",
       },
     });
     const replay: EngineRegistry = { get: () => ({ ...production.get("legato"), ...registry.get("legato") }) };

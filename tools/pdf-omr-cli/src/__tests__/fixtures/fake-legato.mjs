@@ -5,11 +5,11 @@ import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
 if (args[0] === "--version") {
-  process.stdout.write("Python 3.11.9\n");
+  process.stdout.write("Python 3.12.14\n");
   process.exit(0);
 }
 if (args[0] === "-C") {
-  process.stdout.write(`${process.env.FAKE_LEGATO_REVISION ?? "8c1de27e414f487fe59086547aaae23b868ed6ca"}\n`);
+  process.stdout.write(`${process.env.FAKE_LEGATO_REVISION ?? "052c3b9701188d7bc1f3f3295294372796b8a418"}\n`);
   process.exit(0);
 }
 if (args[0]?.endsWith("legato-runner.py") && args[1] === "inspect") {
@@ -114,8 +114,8 @@ async function emitOutputs(pageOutputDirectory, telemetryOutput, maxLength, page
         outputTokenCount: Number(process.env.FAKE_LEGATO_OUTPUT_TOKENS ?? "64"),
         maxLength,
         termination: process.env.FAKE_LEGATO_TERMINATION ?? "eos",
-        device: process.env.FAKE_LEGATO_DEVICE ?? "mps",
-        dtype: process.env.FAKE_LEGATO_DTYPE ?? "float16",
+        device: process.env.FAKE_LEGATO_DEVICE ?? "cpu",
+        dtype: process.env.FAKE_LEGATO_DTYPE ?? "bfloat16",
         ...(pageContextMode === "previous-page-abc" && pageIndex > 0
           ? {
               contextPrefixSha256:

@@ -87,7 +87,6 @@ describe("benchmark orchestrator", () => {
       PDF_OMR_LEGATO_PYTHON: "/runtime/python",
       PDF_OMR_LEGATO_REPOSITORY: setup.directory,
       PDF_OMR_LEGATO_MODEL: setup.directory,
-      PDF_OMR_LEGATO_BASE_MODEL: setup.directory,
     };
     const previous = Object.fromEntries(Object.keys(environment).map((name) => [name, process.env[name]]));
     Object.assign(process.env, environment);
